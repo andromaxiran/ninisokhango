@@ -1,0 +1,6 @@
+{
+  "name": "نی‌نی سخنگو",
+  "description": "بازی آموزشی فارسی و کاملاً آفلاین برای تقویت گفتار، تلفظ و دایره لغات کودکان ۳ تا ۴ سال با همراهی خرگوش سفید بازیگوش.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

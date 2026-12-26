@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">نی‌نی سخنگو</string>
+    <string name="app_tagline">همراه شاد یادگیری صحبت کردن</string>
+    <string name="creator_credit">سازنده: احمد شمسایی - 09358988693</string>
+    <string name="educational_disclaimer">این بازی ابزار کمکی آموزشی است و جایگزین ارزیابی یا گفتاردرمانی تخصصی نیست.</string>
+    <string name="home_greeting">سلام دوست کوچولوی من! بیا با هم بازی کنیم!</string>
+    <string name="section_animals">نام حیوانات</string>
+    <string name="section_everyday">کلمات روزمره</string>
+    <string name="section_repeat">تکرار کلمات</string>
+    <string name="section_quiz">شناخت اشیا</string>
+    <string name="section_sentences">جمله‌سازی</string>
+    <string name="section_sounds">بازی صداها</string>
+    <string name="section_stories">قصه‌گویی</string>
+    <string name="section_rewards">جایزه‌ها</string>
+    <string name="section_parents">بخش والدین</string>
+    <string name="sleep_title">خرگوش کوچولو خوابید!</string>
+    <string name="sleep_message">امروز کلی بازی کردیم و ستاره گرفتیم. حالا وقت استراحته!</string>
+</resources>
