@@ -1,13 +1,18 @@
 package com.example.audio
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import com.example.data.model.SoundEffectType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +23,8 @@ import java.util.Locale
 data class AudioStatus(
     val ttsReady: Boolean = false,
     val persianVoiceAvailable: Boolean = false,
+    val ttsEnginePackage: String = "",
+    val systemMediaMuted: Boolean = false,
     val isRecording: Boolean = false,
     val recordingTargetId: String? = null,
     val isPlayingCustom: Boolean = false
@@ -25,16 +32,24 @@ data class AudioStatus(
 
 /**
  * Unified offline audio manager handling:
- * 1) Persian TTS narration tuned warm for toddlers
- * 2) Parent-recorded custom audio override (local private storage only)
- * 3) Parent-consented child echo recording & playback (local temp file only)
- * 4) Synthesized joyful SFX
+ * 1) Persian TTS narration with automatic multi-engine & voice fallback discovery
+ * 2) Cheerful ultra-lightweight synthesized marimba background music (auto-ducked)
+ * 3) Parent-recorded custom audio override (local private storage only)
+ * 4) Parent-consented child echo recording & playback (local temp file only)
+ * 5) Synthesized joyful SFX
  */
 class AudioEngine(private val context: Context) {
 
     private val synthesizer = SoundSynthesizer()
     private val bgMusic = BackgroundMusicPlayer()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
     private var tts: TextToSpeech? = null
+    private var triedEnginePackages = mutableSetOf<String>()
+    private var pendingSpeechText: String? = null
+    private var delayedSpeakRunnable: Runnable? = null
+
     private var mediaPlayer: MediaPlayer? = null
     private var mediaRecorder: MediaRecorder? = null
 
@@ -56,58 +71,204 @@ class AudioEngine(private val context: Context) {
     }
 
     init {
-        initTts()
+        initTts(preferredEnginePackage = null)
     }
 
-    private fun initTts() {
+    private fun isPersianLocale(locale: Locale?): Boolean {
+        val lang = locale?.language?.lowercase(Locale.US) ?: return false
+        return lang == "fa" || lang == "fas" || lang == "pes" || lang == "prs" || lang == "per"
+    }
+
+    private fun initTts(preferredEnginePackage: String?) {
         runCatching {
-            tts = TextToSpeech(context.applicationContext) { initStatus ->
-                if (initStatus == TextToSpeech.SUCCESS) {
-                    val engine = tts ?: return@TextToSpeech
-                    val faLocale = Locale.forLanguageTag("fa-IR")
-                    val faResult = engine.setLanguage(faLocale)
-                    val hasPersian = faResult != TextToSpeech.LANG_MISSING_DATA &&
-                        faResult != TextToSpeech.LANG_NOT_SUPPORTED
-                    if (!hasPersian) {
-                        val faShort = Locale.forLanguageTag("fa")
-                        val shortResult = engine.setLanguage(faShort)
-                        val shortOk = shortResult != TextToSpeech.LANG_MISSING_DATA &&
-                            shortResult != TextToSpeech.LANG_NOT_SUPPORTED
-                        engine.setSpeechRate(0.88f)
-                        engine.setPitch(1.12f)
-                        _status.value = _status.value.copy(
-                            ttsReady = true,
-                            persianVoiceAvailable = shortOk
-                        )
-                    } else {
-                        engine.setSpeechRate(0.88f)
-                        engine.setPitch(1.12f)
-                        _status.value = _status.value.copy(
-                            ttsReady = true,
-                            persianVoiceAvailable = true
-                        )
-                    }
-                    engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) {
-                            bgMusic.setDucked(true)
-                        }
+            tts?.shutdown()
+        }
+        tts = null
 
-                        override fun onDone(utteranceId: String?) {
-                            bgMusic.setDucked(false)
-                        }
+        val listener = TextToSpeech.OnInitListener { initStatus ->
+            if (initStatus != TextToSpeech.SUCCESS) {
+                tryNextEngineOrFinish()
+                return@OnInitListener
+            }
 
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
-                            bgMusic.setDucked(false)
-                        }
+            val engine = tts ?: return@OnInitListener
+            val enginePkg = engine.defaultEngine.orEmpty()
+            if (preferredEnginePackage != null) {
+                triedEnginePackages.add(preferredEnginePackage)
+            } else if (enginePkg.isNotBlank()) {
+                triedEnginePackages.add(enginePkg)
+            }
 
-                        override fun onError(utteranceId: String?, errorCode: Int) {
-                            bgMusic.setDucked(false)
-                        }
-                    })
+            configureAudioAttributes(engine)
+            val hasPersian = configurePersianVoice(engine)
+
+            if (!hasPersian) {
+                val nextEngine = findAlternativeEngine(engine)
+                if (nextEngine != null) {
+                    triedEnginePackages.add(nextEngine)
+                    mainHandler.post { initTts(nextEngine) }
+                    return@OnInitListener
+                }
+                // Bind device default working voice (e.g. en-US) so phonetic fallback speaks aloud
+                bindFallbackVoice(engine)
+            }
+
+            engine.setSpeechRate(if (hasPersian) 0.90f else 0.84f)
+            engine.setPitch(1.10f)
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    bgMusic.setDucked(true)
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    bgMusic.setDucked(false)
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    bgMusic.setDucked(false)
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    bgMusic.setDucked(false)
+                }
+            })
+
+            _status.value = _status.value.copy(
+                ttsReady = true,
+                persianVoiceAvailable = hasPersian,
+                ttsEnginePackage = preferredEnginePackage ?: enginePkg,
+                systemMediaMuted = isSystemMediaVolumeZero()
+            )
+
+            // Speak anything queued while TTS was initializing
+            val queued = pendingSpeechText
+            pendingSpeechText = null
+            if (!queued.isNullOrBlank()) {
+                speak(queued, flushQueue = true)
+            }
+        }
+
+        runCatching {
+            tts = if (preferredEnginePackage != null) {
+                TextToSpeech(context.applicationContext, listener, preferredEnginePackage)
+            } else {
+                TextToSpeech(context.applicationContext, listener)
+            }
+        }.onFailure {
+            tryNextEngineOrFinish()
+        }
+    }
+
+    private fun tryNextEngineOrFinish() {
+        val candidate = runCatching {
+            tts?.engines?.firstOrNull { !triedEnginePackages.contains(it.name) }?.name
+        }.getOrNull()
+        if (candidate != null) {
+            triedEnginePackages.add(candidate)
+            mainHandler.post { initTts(candidate) }
+        } else {
+            _status.value = _status.value.copy(
+                ttsReady = false,
+                persianVoiceAvailable = false,
+                systemMediaMuted = isSystemMediaVolumeZero()
+            )
+        }
+    }
+
+    private fun findAlternativeEngine(engine: TextToSpeech): String? {
+        return runCatching {
+            val allEngines = engine.engines.map { it.name }
+            // Prefer Google TTS first if available and not tried yet
+            val googleTts = "com.google.android.tts"
+            if (allEngines.contains(googleTts) && !triedEnginePackages.contains(googleTts)) {
+                return@runCatching googleTts
+            }
+            allEngines.firstOrNull { !triedEnginePackages.contains(it) }
+        }.getOrNull()
+    }
+
+    private fun configureAudioAttributes(engine: TextToSpeech) {
+        runCatching {
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+        }
+    }
+
+    /**
+     * Attempts to bind the best available Persian voice (offline preferred, then any fa/prs/pes voice).
+     */
+    private fun configurePersianVoice(engine: TextToSpeech): Boolean {
+        val faLocale = Locale.forLanguageTag("fa-IR")
+        val faResult = runCatching { engine.setLanguage(faLocale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        var available = faResult != TextToSpeech.LANG_MISSING_DATA &&
+            faResult != TextToSpeech.LANG_NOT_SUPPORTED
+
+        if (!available) {
+            val faShort = Locale.forLanguageTag("fa")
+            val shortResult = runCatching { engine.setLanguage(faShort) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            available = shortResult != TextToSpeech.LANG_MISSING_DATA &&
+                shortResult != TextToSpeech.LANG_NOT_SUPPORTED
+        }
+
+        // Explicitly pick a matching Voice object (helps on Samsung/Xiaomi/Google TTS builds)
+        val bestVoice: Voice? = runCatching {
+            val persianVoices = engine.voices
+                ?.filter { isPersianLocale(it.locale) }
+                .orEmpty()
+            persianVoices.firstOrNull { !it.isNetworkConnectionRequired }
+                ?: persianVoices.firstOrNull()
+        }.getOrNull()
+
+        if (bestVoice != null) {
+            val setOk = runCatching { engine.setVoice(bestVoice) == TextToSpeech.SUCCESS }.getOrDefault(false)
+            if (setOk) {
+                available = true
+            }
+        }
+        return available
+    }
+
+    private fun bindFallbackVoice(engine: TextToSpeech) {
+        runCatching {
+            val usResult = engine.setLanguage(Locale.US)
+            if (usResult == TextToSpeech.LANG_MISSING_DATA || usResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                val defaultVoice = engine.defaultVoice ?: engine.voices?.firstOrNull()
+                if (defaultVoice != null) {
+                    engine.setVoice(defaultVoice)
                 }
             }
         }
+    }
+
+    private fun isSystemMediaVolumeZero(): Boolean {
+        return runCatching {
+            val am = audioManager ?: return false
+            am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Re-checks installed voices and system media volume when returning to the app
+     * (e.g. right after the parent installs Persian voice data in Android settings).
+     */
+    fun recheckTtsAndVolume() {
+        val mutedNow = isSystemMediaVolumeZero()
+        val engine = tts
+        if (engine == null || !_status.value.ttsReady) {
+            triedEnginePackages.clear()
+            initTts(preferredEnginePackage = null)
+            return
+        }
+        val hasPersian = configurePersianVoice(engine)
+        _status.value = _status.value.copy(
+            persianVoiceAvailable = hasPersian,
+            systemMediaMuted = mutedNow
+        )
     }
 
     fun updateVolume(volumePercent: Int, isMuted: Boolean, bgMusicEnabled: Boolean = this.bgMusicEnabled) {
@@ -122,6 +283,11 @@ class AudioEngine(private val context: Context) {
 
     fun setAppForeground(inForeground: Boolean) {
         bgMusic.setAppForeground(inForeground)
+        if (inForeground) {
+            recheckTtsAndVolume()
+        } else {
+            cancelDelayedSpeak()
+        }
     }
 
     fun setMusicPausedForOverlay(paused: Boolean) {
@@ -136,40 +302,123 @@ class AudioEngine(private val context: Context) {
         synthesizer.play(type, volumeFloat(), isMuted)
     }
 
-    fun speak(text: String, flushQueue: Boolean = true) {
+    fun speak(
+        text: String,
+        flushQueue: Boolean = true,
+        phoneticFallback: String? = null
+    ) {
+        cancelDelayedSpeak()
         if (isMuted || volumePercent <= 0 || text.isBlank()) return
         stopCustomPlayer()
+
+        _status.value = _status.value.copy(systemMediaMuted = isSystemMediaVolumeZero())
+
         val engine = tts
-        if (engine != null && _status.value.ttsReady) {
-            bgMusic.setDucked(true)
-            val params = Bundle().apply {
-                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volumeFloat())
+        if (engine == null || !_status.value.ttsReady) {
+            pendingSpeechText = text
+            return
+        }
+
+        // Re-check Persian voice dynamically in case user just enabled it in Settings
+        var hasPersian = _status.value.persianVoiceAvailable
+        if (!hasPersian) {
+            hasPersian = configurePersianVoice(engine)
+            if (hasPersian) {
+                engine.setSpeechRate(0.90f)
+                engine.setPitch(1.10f)
+                _status.value = _status.value.copy(persianVoiceAvailable = true)
+            } else {
+                bindFallbackVoice(engine)
+                engine.setSpeechRate(0.84f)
+                engine.setPitch(1.10f)
             }
-            val mode = if (flushQueue) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            runCatching {
-                engine.speak(text, mode, params, "nini_${System.currentTimeMillis()}")
+        }
+
+        val textToSpeak = if (hasPersian) {
+            text
+        } else {
+            phoneticFallback?.takeIf { it.isNotBlank() } ?: PersianPhonetics.forText(text)
+        }
+
+        bgMusic.setDucked(true)
+        val params = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volumeFloat())
+        }
+        val mode = if (flushQueue) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+        val utteranceId = "nini_${System.currentTimeMillis()}"
+        runCatching {
+            val result = engine.speak(textToSpeak, mode, params, utteranceId)
+            if (result == TextToSpeech.ERROR) {
+                engine.speak(textToSpeak, mode, null, utteranceId)
             }
+        }.onFailure {
+            bgMusic.setDucked(false)
         }
     }
 
+    private fun cancelDelayedSpeak() {
+        delayedSpeakRunnable?.let { mainHandler.removeCallbacks(it) }
+        delayedSpeakRunnable = null
+    }
+
     /**
-     * Plays parent's custom recorded voice if present; otherwise falls back to Persian TTS.
+     * Plays parent's custom recorded voice if present; otherwise plays the SFX briefly
+     * and speaks clearly with Persian TTS (or phonetic fallback if Persian pack is absent).
      */
     fun playWordOrFallback(
         parentAudioPath: String?,
         fallbackSpeechText: String,
-        soundEffect: SoundEffectType? = null
+        soundEffect: SoundEffectType? = null,
+        phoneticFallback: String? = null
     ) {
+        cancelDelayedSpeak()
         if (isMuted || volumePercent <= 0) return
+
+        val file = parentAudioPath?.let { File(it) }
+        val hasCustomAudio = file != null && file.exists() && file.length() > 100L
+
         if (soundEffect != null) {
             playSfx(soundEffect)
         }
-        val file = parentAudioPath?.let { File(it) }
-        if (file != null && file.exists() && file.length() > 100L) {
-            playAudioFile(file)
+
+        val delayMs = sfxLeadDelayMs(soundEffect)
+        if (hasCustomAudio && file != null) {
+            if (delayMs > 0L) {
+                val runnable = Runnable { playAudioFile(file) }
+                delayedSpeakRunnable = runnable
+                mainHandler.postDelayed(runnable, delayMs)
+            } else {
+                playAudioFile(file)
+            }
         } else {
-            speak(fallbackSpeechText, flushQueue = true)
+            if (delayMs > 0L) {
+                val runnable = Runnable {
+                    speak(
+                        text = fallbackSpeechText,
+                        flushQueue = true,
+                        phoneticFallback = phoneticFallback
+                    )
+                }
+                delayedSpeakRunnable = runnable
+                mainHandler.postDelayed(runnable, delayMs)
+            } else {
+                speak(
+                    text = fallbackSpeechText,
+                    flushQueue = true,
+                    phoneticFallback = phoneticFallback
+                )
+            }
         }
+    }
+
+    private fun sfxLeadDelayMs(soundEffect: SoundEffectType?): Long = when (soundEffect) {
+        null, SoundEffectType.POP, SoundEffectType.WORD_PING, SoundEffectType.STAR_CHIME -> 0L
+        SoundEffectType.CAT, SoundEffectType.DOG, SoundEffectType.BIRD,
+        SoundEffectType.DOORBELL, SoundEffectType.CAR, SoundEffectType.LAUGH -> 380L
+        SoundEffectType.COW, SoundEffectType.SHEEP, SoundEffectType.LION,
+        SoundEffectType.TRAIN, SoundEffectType.AIRPLANE, SoundEffectType.AMBULANCE,
+        SoundEffectType.RAIN, SoundEffectType.APPLAUSE -> 520L
+        SoundEffectType.CELEBRATION, SoundEffectType.GENTLE_TRY -> 220L
     }
 
     fun playAudioFile(file: File, onComplete: () -> Unit = {}) {
@@ -299,6 +548,7 @@ class AudioEngine(private val context: Context) {
     }
 
     fun stopAllPlayback() {
+        cancelDelayedSpeak()
         runCatching { tts?.stop() }
         stopCustomPlayer()
         bgMusic.setDucked(false)
@@ -317,10 +567,33 @@ class AudioEngine(private val context: Context) {
     }
 
     fun release() {
+        cancelDelayedSpeak()
         stopRecording()
         stopAllPlayback()
         bgMusic.release()
         runCatching { tts?.shutdown() }
         tts = null
+    }
+
+    companion object {
+        /**
+         * Opens Android's TTS voice installer or TTS settings screen cleanly
+         * so parents can enable/download Persian speech in one tap.
+         */
+        fun openTtsSettings(context: Context) {
+            val candidates = listOf(
+                Intent("com.android.settings.TTS_SETTINGS"),
+                Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA),
+                Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            )
+            for (intent in candidates) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val opened = runCatching {
+                    context.startActivity(intent)
+                    true
+                }.getOrDefault(false)
+                if (opened) return
+            }
+        }
     }
 }

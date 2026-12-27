@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -18,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.audio.AudioEngine
 import com.example.data.model.AppCatalog
 import com.example.ui.NiniViewModel
 import com.example.ui.NiniViewModelFactory
@@ -61,6 +63,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun NiniSokhangoApp(viewModel: NiniViewModel) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -101,7 +104,8 @@ private fun NiniSokhangoApp(viewModel: NiniViewModel) {
                     },
                     onGreetTap = { viewModel.greetChild() },
                     onToggleMute = { viewModel.toggleMute() },
-                    onToggleBgMusic = { viewModel.toggleBgMusic() }
+                    onToggleBgMusic = { viewModel.toggleBgMusic() },
+                    onOpenTtsSettings = { AudioEngine.openTtsSettings(context) }
                 )
             }
 
@@ -114,6 +118,8 @@ private fun NiniSokhangoApp(viewModel: NiniViewModel) {
                     uiState = uiState,
                     accentColor = CoralPrimary,
                     onWordTap = { word -> viewModel.onWordCardTapped(word, encourageRepeat = true) },
+                    onOpenTtsSettings = { AudioEngine.openTtsSettings(context) },
+                    onOpenParentStudio = { navController.navigate(AppRoute.PARENTS.route) },
                     onBack = { navController.popBackStack() },
                     onToggleMute = { viewModel.toggleMute() }
                 )
@@ -128,6 +134,8 @@ private fun NiniSokhangoApp(viewModel: NiniViewModel) {
                     uiState = uiState,
                     accentColor = SkyBlue,
                     onWordTap = { word -> viewModel.onWordCardTapped(word, encourageRepeat = true) },
+                    onOpenTtsSettings = { AudioEngine.openTtsSettings(context) },
+                    onOpenParentStudio = { navController.navigate(AppRoute.PARENTS.route) },
                     onBack = { navController.popBackStack() },
                     onToggleMute = { viewModel.toggleMute() }
                 )

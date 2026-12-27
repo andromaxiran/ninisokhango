@@ -567,3 +567,110 @@ fun SleepyBunnyOverlay(
         }
     }
 }
+
+/**
+ * Friendly notice banner shown when the device lacks an installed Persian TTS voice
+ * or system media volume is muted, with 1-tap fix to open Android TTS settings.
+ */
+@Composable
+fun TtsStatusBanner(
+    persianVoiceAvailable: Boolean,
+    systemMediaMuted: Boolean,
+    onOpenTtsSettings: () -> Unit,
+    onOpenParentStudio: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (persianVoiceAvailable && !systemMediaMuted) return
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("tts_status_banner"),
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xFFFFF4D6),
+        border = BorderStroke(2.dp, StarGoldDark.copy(alpha = 0.55f)),
+        shadowElevation = 2.dp
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = if (systemMediaMuted) {
+                        Icons.AutoMirrored.Rounded.VolumeOff
+                    } else {
+                        Icons.AutoMirrored.Rounded.VolumeUp
+                    },
+                    contentDescription = "راهنمای صدا",
+                    tint = StarGoldDark,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (systemMediaMuted) {
+                        "صدای رسانه گوشی روی صفر است!"
+                    } else {
+                        "صدای فارسی گوشی نصب یا فعال نیست"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = InkPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (systemMediaMuted) {
+                    "لطفاً با دکمه ولوم کنار گوشی صدا را زیاد کنید تا خرگوش سخنگو را بشنوید."
+                } else {
+                    "برای خواندن خودکار کلمات به فارسی، بسته صدای فارسی را در تنظیمات گوینده گوشی (TTS) فعال کنید یا صدای خودتان را ضبط نمایید."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = InkSecondary
+            )
+            if (!persianVoiceAvailable) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = onOpenTtsSettings,
+                        shape = RoundedCornerShape(16.dp),
+                        color = CoralPrimary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("tts_open_settings_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "تنظیمات صدای فارسی",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onOpenParentStudio,
+                        shape = RoundedCornerShape(16.dp),
+                        color = MintSecondary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("tts_open_studio_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "ضبط صدای والدین",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

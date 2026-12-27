@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.audio.AudioEngine
 import com.example.audio.AudioStatus
+import com.example.audio.PersianPhonetics
 import com.example.audio.SpeechEffortDetector
 import com.example.audio.SpeechListenState
 import com.example.data.local.DailyUsageEntity
@@ -165,11 +166,17 @@ class NiniViewModel(
         } else {
             word.spokenText
         }
+        val phonetic = PersianPhonetics.forWordId(
+            wordId = word.id,
+            includeRepeatPrompt = encourageRepeat,
+            titleFa = word.titleFa
+        )
         _bunnyBubble.value = word.spokenText
         audioEngine.playWordOrFallback(
             parentAudioPath = parentPath,
             fallbackSpeechText = speech,
-            soundEffect = word.soundType ?: SoundEffectType.WORD_PING
+            soundEffect = word.soundType ?: SoundEffectType.WORD_PING,
+            phoneticFallback = phonetic
         )
     }
 

@@ -50,6 +50,7 @@ import com.example.ui.NiniUiState
 import com.example.ui.components.LocalArtImage
 import com.example.ui.components.NiniTopBar
 import com.example.ui.components.ToyCardButton
+import com.example.ui.components.TtsStatusBanner
 import com.example.ui.theme.CoralPrimary
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
@@ -67,6 +68,8 @@ fun WordGridScreen(
     uiState: NiniUiState,
     accentColor: Color,
     onWordTap: (WordItem) -> Unit,
+    onOpenTtsSettings: () -> Unit,
+    onOpenParentStudio: () -> Unit,
     onBack: () -> Unit,
     onToggleMute: () -> Unit,
     modifier: Modifier = Modifier
@@ -136,6 +139,16 @@ fun WordGridScreen(
                             textAlign = TextAlign.Center
                         )
                     }
+                }
+
+                if (!uiState.audioStatus.persianVoiceAvailable || uiState.audioStatus.systemMediaMuted) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TtsStatusBanner(
+                        persianVoiceAvailable = uiState.audioStatus.persianVoiceAvailable,
+                        systemMediaMuted = uiState.audioStatus.systemMediaMuted,
+                        onOpenTtsSettings = onOpenTtsSettings,
+                        onOpenParentStudio = onOpenParentStudio
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))

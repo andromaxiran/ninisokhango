@@ -71,6 +71,7 @@ import com.example.ui.NiniUiState
 import com.example.ui.components.LocalArtImage
 import com.example.ui.components.StarCounterChip
 import com.example.ui.components.ToyCardButton
+import com.example.ui.components.TtsStatusBanner
 import com.example.ui.theme.BerryPink
 import com.example.ui.theme.BerryPinkDark
 import com.example.ui.theme.CoralPrimary
@@ -122,6 +123,7 @@ fun HomeScreen(
     onGreetTap: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleBgMusic: () -> Unit,
+    onOpenTtsSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val menuItems = listOf(
@@ -407,6 +409,16 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+
+                if (!uiState.audioStatus.persianVoiceAvailable || uiState.audioStatus.systemMediaMuted) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    TtsStatusBanner(
+                        persianVoiceAvailable = uiState.audioStatus.persianVoiceAvailable,
+                        systemMediaMuted = uiState.audioStatus.systemMediaMuted,
+                        onOpenTtsSettings = onOpenTtsSettings,
+                        onOpenParentStudio = { onNavigate(AppRoute.PARENTS) }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
