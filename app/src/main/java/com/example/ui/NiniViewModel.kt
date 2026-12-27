@@ -73,7 +73,7 @@ class NiniViewModel(
             repository.todayUsage,
             repository.recentUsage
         ) { settings, progress, rewards, today, recent ->
-            audioEngine.updateVolume(settings.volumePercent, settings.isMuted)
+            audioEngine.updateVolume(settings.volumePercent, settings.isMuted, settings.bgMusicEnabled)
             Quintuple(settings, progress, rewards, today, recent)
         },
         audioEngine.status,
@@ -92,6 +92,9 @@ class NiniViewModel(
         val reached = !local.sleepOverride &&
             limitSeconds > 0 &&
             dbState.today.secondsPlayed >= limitSeconds
+        audioEngine.setMusicPausedForOverlay(
+            reached || speechState.isListening || local.isEchoRecording
+        )
         NiniUiState(
             settings = dbState.settings,
             wordProgress = dbState.progress,
@@ -141,6 +144,10 @@ class NiniViewModel(
         timerJob = null
     }
 
+    fun setAppForeground(inForeground: Boolean) {
+        audioEngine.setAppForeground(inForeground)
+    }
+
     fun greetChild() {
         val text = "سلام دوست کوچولوی من! بیا با هم بازی کنیم!"
         _bunnyBubble.value = text
@@ -186,6 +193,22 @@ class NiniViewModel(
         }
         if (current.isMuted) {
             audioEngine.playSfx(SoundEffectType.POP)
+        }
+    }
+
+    fun toggleBgMusic() {
+        val current = uiState.value.settings
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(bgMusicEnabled = !current.bgMusicEnabled) }
+        }
+        if (!current.bgMusicEnabled) {
+            audioEngine.playSfx(SoundEffectType.STAR_CHIME)
+        }
+    }
+
+    fun setBgMusicEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(bgMusicEnabled = enabled) }
         }
     }
 

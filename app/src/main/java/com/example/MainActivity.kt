@@ -69,8 +69,14 @@ private fun NiniSokhangoApp(viewModel: NiniViewModel) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> viewModel.startSessionTimer()
-                Lifecycle.Event.ON_PAUSE -> viewModel.stopSessionTimer()
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.startSessionTimer()
+                    viewModel.setAppForeground(true)
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    viewModel.stopSessionTimer()
+                    viewModel.setAppForeground(false)
+                }
                 else -> Unit
             }
         }
@@ -78,6 +84,7 @@ private fun NiniSokhangoApp(viewModel: NiniViewModel) {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             viewModel.stopSessionTimer()
+            viewModel.setAppForeground(false)
         }
     }
 
@@ -93,7 +100,8 @@ private fun NiniSokhangoApp(viewModel: NiniViewModel) {
                         navController.navigate(target.route)
                     },
                     onGreetTap = { viewModel.greetChild() },
-                    onToggleMute = { viewModel.toggleMute() }
+                    onToggleMute = { viewModel.toggleMute() },
+                    onToggleBgMusic = { viewModel.toggleBgMusic() }
                 )
             }
 
@@ -201,6 +209,7 @@ private fun NiniSokhangoApp(viewModel: NiniViewModel) {
                     onEnterParentZone = { active -> viewModel.setInParentZone(active) },
                     onVolumeChange = { vol -> viewModel.updateVolume(vol) },
                     onToggleMute = { viewModel.toggleMute() },
+                    onBgMusicEnabledChange = { enabled -> viewModel.setBgMusicEnabled(enabled) },
                     onTimeLimitChange = { min -> viewModel.updateDailyTimeLimit(min) },
                     onResetTodayTimer = { viewModel.resetTodayTimer() },
                     onExtend5Minutes = { viewModel.extendPlaySessionBy5Minutes() },

@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -119,6 +121,7 @@ fun HomeScreen(
     onNavigate: (AppRoute) -> Unit,
     onGreetTap: () -> Unit,
     onToggleMute: () -> Unit,
+    onToggleBgMusic: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val menuItems = listOf(
@@ -266,6 +269,36 @@ fun HomeScreen(
                                     },
                                     contentDescription = "تنظیم صدا",
                                     tint = if (uiState.settings.isMuted) InkSecondary else CoralPrimary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = WarmSurface,
+                            shadowElevation = 3.dp,
+                            border = BorderStroke(
+                                2.dp,
+                                if (uiState.settings.bgMusicEnabled && !uiState.settings.isMuted) {
+                                    MintSecondary.copy(alpha = 0.55f)
+                                } else {
+                                    Color(0xFFF0E4D7)
+                                }
+                            )
+                        ) {
+                            IconButton(
+                                onClick = onToggleBgMusic,
+                                modifier = Modifier.testTag("home_music_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (uiState.settings.bgMusicEnabled) {
+                                        Icons.Rounded.MusicNote
+                                    } else {
+                                        Icons.Rounded.MusicOff
+                                    },
+                                    contentDescription = if (uiState.settings.bgMusicEnabled) "قطع آهنگ زمینه" else "پخش آهنگ زمینه",
+                                    tint = if (uiState.settings.bgMusicEnabled && !uiState.settings.isMuted) MintSecondary else InkSecondary,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }

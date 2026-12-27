@@ -28,6 +28,7 @@ data class ParentSettingsEntity(
     val childRecordingConsent: Boolean = false,
     val volumePercent: Int = 90,
     val isMuted: Boolean = false,
+    val bgMusicEnabled: Boolean = true,
     val storiesCompletedCount: Int = 0,
     val sentencesCompletedCount: Int = 0
 )

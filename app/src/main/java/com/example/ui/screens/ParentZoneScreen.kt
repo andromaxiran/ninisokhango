@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
@@ -79,6 +80,7 @@ fun ParentZoneScreen(
     onEnterParentZone: (Boolean) -> Unit,
     onVolumeChange: (Int) -> Unit,
     onToggleMute: () -> Unit,
+    onBgMusicEnabledChange: (Boolean) -> Unit,
     onTimeLimitChange: (Int) -> Unit,
     onResetTodayTimer: () -> Unit,
     onExtend5Minutes: () -> Unit,
@@ -288,6 +290,18 @@ fun ParentZoneScreen(
                             )
 
                             Spacer(modifier = Modifier.height(8.dp))
+
+                            // Cheerful kids background music switch
+                            SettingSwitchRow(
+                                icon = Icons.Rounded.MusicNote,
+                                title = "آهنگ زمینه شاد کودکانه",
+                                subtitle = "پخش یک ملودی ملایم، کم‌حجم و آفلاین در طول بازی که هنگام صحبت یا ضبط صدا خودکار آرام می‌شود.",
+                                checked = uiState.settings.bgMusicEnabled,
+                                onCheckedChange = onBgMusicEnabledChange,
+                                testTag = "parent_bg_music_switch"
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
 
                             // Mic switch
                             SettingSwitchRow(

@@ -7,6 +7,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import com.example.data.model.SoundEffectType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,12 +33,15 @@ data class AudioStatus(
 class AudioEngine(private val context: Context) {
 
     private val synthesizer = SoundSynthesizer()
+    private val bgMusic = BackgroundMusicPlayer()
     private var tts: TextToSpeech? = null
     private var mediaPlayer: MediaPlayer? = null
     private var mediaRecorder: MediaRecorder? = null
 
     private var volumePercent: Int = 90
     private var isMuted: Boolean = false
+    private var bgMusicEnabled: Boolean = true
+    private var temporarilyPausedForUi: Boolean = false
 
     private val _status = MutableStateFlow(AudioStatus())
     val status: StateFlow<AudioStatus> = _status.asStateFlow()
@@ -83,17 +87,47 @@ class AudioEngine(private val context: Context) {
                             persianVoiceAvailable = true
                         )
                     }
+                    engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {
+                            bgMusic.setDucked(true)
+                        }
+
+                        override fun onDone(utteranceId: String?) {
+                            bgMusic.setDucked(false)
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            bgMusic.setDucked(false)
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            bgMusic.setDucked(false)
+                        }
+                    })
                 }
             }
         }
     }
 
-    fun updateVolume(volumePercent: Int, isMuted: Boolean) {
+    fun updateVolume(volumePercent: Int, isMuted: Boolean, bgMusicEnabled: Boolean = this.bgMusicEnabled) {
         this.volumePercent = volumePercent.coerceIn(0, 100)
         this.isMuted = isMuted
+        this.bgMusicEnabled = bgMusicEnabled
+        bgMusic.updateSettings(enabled = bgMusicEnabled, muted = isMuted, volumePercent = this.volumePercent)
         if (isMuted) {
             stopAllPlayback()
         }
+    }
+
+    fun setAppForeground(inForeground: Boolean) {
+        bgMusic.setAppForeground(inForeground)
+    }
+
+    fun setMusicPausedForOverlay(paused: Boolean) {
+        temporarilyPausedForUi = paused
+        val shouldPause = paused || _status.value.isRecording
+        bgMusic.setTemporarilyPaused(shouldPause)
     }
 
     private fun volumeFloat(): Float = if (isMuted) 0f else (volumePercent / 100f).coerceIn(0f, 1f)
@@ -107,6 +141,7 @@ class AudioEngine(private val context: Context) {
         stopCustomPlayer()
         val engine = tts
         if (engine != null && _status.value.ttsReady) {
+            bgMusic.setDucked(true)
             val params = Bundle().apply {
                 putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volumeFloat())
             }
@@ -157,12 +192,14 @@ class AudioEngine(private val context: Context) {
                     runCatching { mp.release() }
                     if (mediaPlayer === mp) mediaPlayer = null
                     _status.value = _status.value.copy(isPlayingCustom = false)
+                    bgMusic.setDucked(false)
                     onComplete()
                 }
                 setOnErrorListener { mp, _, _ ->
                     runCatching { mp.release() }
                     if (mediaPlayer === mp) mediaPlayer = null
                     _status.value = _status.value.copy(isPlayingCustom = false)
+                    bgMusic.setDucked(false)
                     onComplete()
                     true
                 }
@@ -170,9 +207,11 @@ class AudioEngine(private val context: Context) {
                 start()
             }
             mediaPlayer = player
+            bgMusic.setDucked(true)
             _status.value = _status.value.copy(isPlayingCustom = true)
         }.onFailure {
             _status.value = _status.value.copy(isPlayingCustom = false)
+            bgMusic.setDucked(false)
             onComplete()
         }
     }
@@ -226,6 +265,7 @@ class AudioEngine(private val context: Context) {
                 start()
             }
             mediaRecorder = recorder
+            bgMusic.setTemporarilyPaused(true)
             _status.value = _status.value.copy(isRecording = true, recordingTargetId = targetId)
             file.absolutePath
         }.getOrNull()
@@ -254,12 +294,14 @@ class AudioEngine(private val context: Context) {
             recorder.release()
         }
         _status.value = _status.value.copy(isRecording = false, recordingTargetId = null)
+        bgMusic.setTemporarilyPaused(temporarilyPausedForUi)
         return path?.takeIf { File(it).exists() && File(it).length() > 150L }
     }
 
     fun stopAllPlayback() {
         runCatching { tts?.stop() }
         stopCustomPlayer()
+        bgMusic.setDucked(false)
     }
 
     private fun stopCustomPlayer() {
@@ -271,11 +313,13 @@ class AudioEngine(private val context: Context) {
         }
         mediaPlayer = null
         _status.value = _status.value.copy(isPlayingCustom = false)
+        bgMusic.setDucked(false)
     }
 
     fun release() {
         stopRecording()
         stopAllPlayback()
+        bgMusic.release()
         runCatching { tts?.shutdown() }
         tts = null
     }
